@@ -1,6 +1,6 @@
 # PPML.jl
 
-**High-Dimensional Fixed Effects PPML (`ppmlhdfe`), Linear HDFE (`reghdfe`), Analytical Bias Correction (`ppml_fe_bias`), Post-Estimation (`predict`, `lincom`, `wald_test`), and Stata-Compatible Table Export (`esttab`) in Julia.**
+**High-Dimensional Fixed Effects PPML (`ppmlhdfe`), Linear HDFE (`reghdfe`), Extended Three-Way Fixed Effects PPML (`etwfe_ppml`), Analytical Bias Correction (`ppml_fe_bias`), Post-Estimation (`predict`, `lincom`, `wald_test`), and Stata-Compatible Table Export (`esttab`) in Julia.**
 
 A fast, exact, Stata-compatible Julia package designed as a one-stop replacement for Stata's `ppmlhdfe`, `reghdfe`, `ppml_fe_bias`, and `esttab` workflows. Core estimation math uses only the Julia standard library (`LinearAlgebra`, `Printf`, `Statistics`, `Random`), with lightweight front-end support for `DataFrames.jl`, `@formula` (`StatsModels.jl`), `CSV.jl`, and `ReadStatTables.jl`.
 
@@ -21,6 +21,10 @@ For full API documentation, recipes, and porting notes, see **[USER_MANUAL.md](U
   - Exact linear finite-sample VCE adjustments (`:unadjusted`, `:robust`, 1-way & multi-way `:cluster` with `nested_adj` and `report_constant`-aware CGM PSD fix)
   - Weights (`:none`, `:aweight`, `:pweight`, `:fweight`), absorbed slopes (including slope-only FEs without `_cons`), `noabsorb`, `d`, `savefe`
   - Student-$t(\text{df}_r)$ inference, joint Wald $F(\text{df}_m, \text{df}_r)$ tests, $R^2$, Adj. $R^2$, Within $R^2$, Adj. Within $R^2$, Root MSE, `ll`, `ll_0`
+- **`etwfe_ppml` & `aggregate`** (mirroring Wooldridge 2023; Nagengast & Yotov 2025; Stata `jwdid` v2.21 `method(ppmlhdfe)`):
+  - Heterogeneity-robust staggered DiD in structural 3-way gravity (`exp#t`, `imp#t`, `exp#imp`, preserving domestic flows) or generic panels (`ivar`, `tvar`)
+  - `:notyet` (default) and `:never` (pre-treatment leads + joint pre-trend Wald test), anticipation, auto-detected `gap` (handles 4-/5-year intervals), reversal handling (`:error`, `:absorbing`, `:first_spell`), upfront all-zero cell separation dropping, `controls`, and `het_controls`
+  - Aggregations `:simple`, `:event`, `:group`, `:calendar`, `:cell` with delta-method SEs across `:log`, `:pct_of_avg`, `:avg_pct`, and `:level` (ASF) scales and `:obs`, `:equal`, `:cohort_equal`, `:baseline_trade`, and custom weights
 - **`ppml_fe_bias`** (mirroring Stata `ppml_fe_bias` v1.1, Weidner & Zylkin 2021):
   - Targets standard **unweighted** 2-way and 3-way gravity PPML (warns if called on a weighted `PPMLResult`)
   - Exact and approximate (`approx`) 3-way bias & cluster-robust SE corrections, plus 2-way SE correction (`twoway = true`)
@@ -44,6 +48,7 @@ For full API documentation, recipes, and porting notes, see **[USER_MANUAL.md](U
 - **Automated Stata 19 Validation:**
   - `ppmlhdfe` & `ppml_fe_bias`: **15 / 15 scenarios passed** (`test/validate_vs_stata.jl`)
   - `reghdfe` v6.13.1: **14 / 14 scenarios + `lincom`/`test` $F$ passed** (`max_relerr` `1.83e-12` to `1.20e-11`)
+  - `etwfe_ppml` vs. Stata 19 `jwdid` v2.21 (`method(ppmlhdfe)`): **24 / 24 checks passed** (`est_err` `9.13e-15`–`2.95e-09`, `se_err` `5.37e-12`–`3.35e-09`)
 
 ---
 
@@ -128,6 +133,9 @@ julia --project=. -t auto test/runtests.jl
 # Native reghdfe & API polish tests (47 tests; no Stata required)
 julia --project=. -t auto test/test_reghdfe.jl
 
+# ETWFE-PPML tests (63 tests; no Stata required)
+julia --project=. -t auto test/test_etwfe.jl
+
 # lincom, wald_test & esttab format tests (89 tests; no Stata required)
 julia --project=. -t auto test/test_esttab.jl
 
@@ -151,6 +159,9 @@ This package mirrors the algorithms and conventions of:
 - Correia, S. (2016). A feasible estimator for linear models with multi-way fixed effects. (`reghdfe`)
 - Weidner, M., & Zylkin, T. (2021). Bias and consistency in three-way gravity models. *Journal of International Economics*, 132, 103513. (`ppml_fe_bias`)
 - Jann, B. (2007). Making regression tables simplified. *The Stata Journal*, 7(2), 227–244. (`esttab`)
+- Nagengast, A. J., & Yotov, Y. V. (2025). Staggered difference-in-differences in gravity settings: Revisiting the effects of trade agreements. *American Economic Journal: Applied Economics*, 17(1), 271–296. (`etwfe_ppml`)
+- Wooldridge, J. M. (2023). Simple approaches to nonlinear difference-in-differences with panel data. *The Econometrics Journal*, 26(3), 31–66. (ETWFE / QMLE)
+- Rios-Avila, F. `jwdid`: Stata module for estimating Difference-in-Differences models using Extended Two-Way Fixed Effects.
 - Cameron, A. C., Gelbach, J. B., & Miller, D. L. (2011). Robust inference with multiway clustering. *Journal of Business & Economic Statistics*, 29(2), 238–249.
 
 ---

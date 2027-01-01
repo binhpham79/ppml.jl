@@ -183,6 +183,90 @@ function print_results(r::RegHDFEResult; level::Float64 = 95.0, io::IO = stdout)
 end
 
 """
+    print_results(agg::ETWFEAgg; io=stdout)
+
+Prints an aggregated ETWFE-PPML table (`:simple`, `:event`, `:group`, `:calendar`, or `:cell`)
+in Stata `jwdid` / `estat` style, including reference period markers, observation counts,
+aggregation weight shares, and (when present) the joint pre-trend Wald test.
+"""
+function print_results(agg::ETWFEAgg; io::IO = stdout)
+    kind_lbl = Dict(
+        :simple   => "Overall ATT",
+        :event    => "Event-Study ATT",
+        :group    => "Cohort-Specific ATT",
+        :calendar => "Calendar-Time ATT",
+        :cell     => "Cohort-Time Cells ATT(g,t)",
+    )[agg.kind]
+    scale_lbl = if agg.scale == :log
+        "log index"
+    elseif agg.scale == :pct_of_avg
+        agg.pct100 ? "pct of avg (%)" : "exp(avg)-1"
+    elseif agg.scale == :avg_pct
+        agg.pct100 ? "avg pct (%)" : "avg(exp-1)"
+    else
+        "level (ASF)"
+    end
+    println(io, "\nETWFE-PPML — $kind_lbl  [scale=$scale_lbl, weights=$(agg.weighting), N=$(fmt_commas(agg.nobs))" *
+                (agg.n_clust === nothing ? "" : ", clusters=$(fmt_commas(agg.n_clust))") * "]")
+    rule(c) = println(io, "─"^14, c, "─"^78)
+    rule("┬")
+    ci_hdr = "[$(Int(round(agg.level)))% conf. interval]"
+    @printf(io, "%13s │ %11s %10s %8s %7s %23s %7s %6s\n",
+            agg.depvar, "Estimate", "Std. err.", "z", "P>|z|", ci_hdr, "Obs", "Wt")
+    rule("┼")
+    for r in agg.rows
+        lbl = length(r.label) > 13 ? r.label[1:13] : r.label
+        if r.is_ref
+            @printf(io, "%13s │ %11s %10s\n", lbl, "0", "(base)")
+        else
+            wt_s = r.weight_share > 0.0 ? @sprintf("%.3f", r.weight_share) : ""
+            @printf(io, "%13s │ %11s %10s %8.2f %7.3f %11s %11s %7s %6s\n",
+                    lbl, fmt_g(r.estimate), fmt_g(r.se), r.z, r.p,
+                    fmt_g(r.ci_lo), fmt_g(r.ci_hi), fmt_commas(r.n_obs), wt_s)
+        end
+    end
+    rule("┴")
+    if agg.pretrend_test !== nothing
+        pt = agg.pretrend_test
+        @printf(io, "Pre-trend test: chi2(%d) = %.4f, Prob > chi2 = %.4f  [%s]\n",
+                pt.df, pt.chi2, pt.p, pt.label)
+    end
+end
+
+"""
+    print_results(r::ETWFEResult; io=stdout)
+
+Prints an `ETWFEResult` diagnostic summary followed by the overall `:simple` ATT table.
+"""
+function print_results(r::ETWFEResult; io::IO = stdout)
+    n_active = count(c -> !c.omitted, r.cells)
+    n_omit = count(c -> c.omitted, r.cells)
+    println(io, "ETWFE-PPML Estimation Summary (Wooldridge 2023 / Nagengast & Yotov 2025)")
+    println(io, "─"^78)
+    @printf(io, "  Depvar: %-16s  Control: %-8s  Gap: %d  Anticipation: %d\n",
+            r.ppml.depvar, String(r.control), r.gap, r.anticipation)
+    @printf(io, "  Active cohorts (%d): %s\n", length(r.cohorts),
+            length(r.cohorts) <= 10 ? join(r.cohorts, ", ") :
+            "$(r.cohorts[1])..$(r.cohorts[end]) ($(length(r.cohorts)) cohorts)")
+    @printf(io, "  Cells: %d estimated, %d omitted/zero   |   N = %s   |   Never-treated obs = %s\n",
+            n_active, n_omit, fmt_commas(r.ppml.nobs), fmt_commas(r.n_never_treated))
+    if r.n_already_treated > 0 || r.n_dropped_reversals > 0 || r.n_dropped_no_never_tail > 0
+        @printf(io, "  Excluded: already-treated = %d, reversals = %d, no-never tail = %d\n",
+                r.n_already_treated, r.n_dropped_reversals, r.n_dropped_no_never_tail)
+    end
+    @printf(io, "  Absorbed FEs: %s   |   Cluster: %s%s\n",
+            join(r.ppml.absvars, " "),
+            isempty(r.ppml.clustervars) ? "robust" : join(r.ppml.clustervars, " "),
+            r.ppml.n_clust === nothing ? "" : " ($(fmt_commas(r.ppml.n_clust)))")
+    print_results(aggregate(r, :simple); io = io)
+    if r.pretrend_test !== nothing && r.control == :never
+        pt = r.pretrend_test
+        @printf(io, "Joint all-cell pre-trend test: chi2(%d) = %.4f, Prob > chi2 = %.4f\n",
+                pt.df, pt.chi2, pt.p)
+    end
+end
+
+"""
     print_bias_results(r::BiasResult; io=stdout)
 
 Prints the 4 `frmttable`-style output tables matching Stata's `ppml_fe_bias`:

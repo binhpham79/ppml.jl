@@ -1,6 +1,6 @@
 # PPML.jl User Manual
 
-**High-Dimensional Fixed Effects Poisson Pseudo-Maximum Likelihood (`ppmlhdfe`), Linear HDFE Regression (`reghdfe`), Analytical Bias Correction (`ppml_fe_bias`), Post-Estimation (`predict`, `lincom`, `wald_test`), and Stata-Compatible Table Export (`esttab`) in Julia.**
+**High-Dimensional Fixed Effects Poisson Pseudo-Maximum Likelihood (`ppmlhdfe`), Linear HDFE Regression (`reghdfe`), Extended Three-Way Fixed Effects PPML (`etwfe_ppml`), Analytical Bias Correction (`ppml_fe_bias`), Post-Estimation (`predict`, `lincom`, `wald_test`), and Stata-Compatible Table Export (`esttab`) in Julia.**
 
 This manual is designed for both **applied researchers** and **AI coding assistants (Claude, GPT, Gemini, etc.)** so the module can be used reliably as a fast, one-stop drop-in replacement for Stata's `ppmlhdfe`, `reghdfe`, `ppml_fe_bias`, and `esttab` workflows.
 
@@ -15,6 +15,7 @@ This manual is designed for both **applied researchers** and **AI coding assista
 5. [Core API Reference](#5-core-api-reference)
    - [`ppmlhdfe` (DataFrame, `@formula`, and Matrix APIs)](#51-ppmlhdfe)
    - [`reghdfe` (Native Linear HDFE — DataFrame, `@formula`, and Matrix APIs)](#51b-reghdfe)
+   - [`etwfe_ppml` & `aggregate` (Wooldridge 2023 / Nagengast & Yotov 2025)](#51c-etwfe_ppml--aggregate)
    - [`predict` (PPML & Linear HDFE Post-Estimation)](#52-predict)
    - [`lincom` & `wald_test`](#53-lincom--wald_test)
    - [`ppml_fe_bias` (Weidner & Zylkin, 2021)](#54-ppml_fe_bias)
@@ -45,6 +46,10 @@ This module mirrors the exact algorithms and source code of:
   - Exact linear finite-sample VCE adjustments (`:unadjusted`, `:robust`, 1-way & multi-way `:cluster` with `nested_adj = (df_a_nested > 0 ? 1 : 0)` and `reghdfe` v6's `report_constant`-aware CGM PSD fix)
   - Weights (`:none`, `:aweight`, `:pweight` auto-upgrading to `:robust`, `:fweight`), absorbed slopes (`i.fe#c.z`, `i.fe##c.z`, slope-only without `_cons`), `noabsorb`, `d`, `savefe`
   - Exact Student-$t(\text{df}_r)$ inference, joint Wald $F(\text{df}_m, \text{df}_r)$ test, $R^2$, Adj. $R^2$, Within $R^2$, Adj. Within $R^2$, Root MSE, `ll`, `ll_0`
+- **`etwfe_ppml` / `jwdid` v2.21 (`method(ppmlhdfe)`)** (Wooldridge, 2023; Nagengast & Yotov, 2025, *AEJ: Applied Economics* 17(1): 271–296):
+  - Heterogeneity-robust staggered DiD inside 3-way structural gravity (`exp#year`, `imp#year`, `exp#imp`, domestic flows preserved) or generic panels (`ivar`, `tvar`)
+  - Supports `:notyet` (default) and `:never` (pre-treatment leads + joint pre-trend Wald test), anticipation, auto-detected period `gap` (handles 4-/5-year gravity intervals), reversal guards (`:error`, `:absorbing`, `:first_spell`), always-treated & no-never-treated fallbacks, upfront all-zero cell separation dropping, `controls`, and Wooldridge `het_controls`
+  - `aggregate(res, :simple | :event | :group | :calendar | :cell)` with analytical delta-method SEs across `:log`, `:pct_of_avg`, `:avg_pct`, and `:level` (ASF) scales and `:obs`, `:equal`, `:cohort_equal`, `:baseline_trade`, and custom weights
 - **`ppml_fe_bias` v1.1** (Weidner & Zylkin, 2021, arXiv:1909.01327):
   - Targets standard **unweighted** 2-way/3-way gravity PPML (matching Stata's `ppml_fe_bias.ado`; emits a warning if called on a weighted `PPMLResult`)
   - Three-way gravity analytical bias & cluster-robust SE corrections (`exact` and `approx` 13-term algebraic form)
@@ -86,8 +91,9 @@ Z:\RESEARCH\Julia\PPML\
 │   ├── separation_simplex.jl    # Modified Simplex separation detection (ppmlhdfe_separation_simplex.mata)
 │   ├── separation_relu.jl       # Iterated Rectifier / ReLU separation + LSE weighting + tagsep certificate
 │   ├── vce.jl                   # Robust, multi-way cluster (2^Q - 1), CGM PSD repair (incl. reghdfe v6 report_constant), partitioned _cons VCV
-│   ├── irls.jl                  # Core ppmlhdfe() and inner_irls!()
+│   ├── irls.jl                  # Core ppmlhdfe() and inner_irls!() (incl. BLAS fastsolve_ls for K >= 32)
 │   ├── reghdfe.jl               # Core linear reghdfe() with finite-sample VCE adjustments
+│   ├── etwfe.jl                 # etwfe_ppml(), aggregate(), to_dataframe() (Wooldridge 2023 / Nagengast-Yotov 2025)
 │   ├── postestimation.jl        # predict() for PPMLResult (11 modes) and RegHDFEResult (5 modes)
 │   ├── fe_bias.jl               # ppml_fe_bias() (unweighted; 3-way exact/approx + 2-way + Newton-Schultz/pinv)
 │   ├── formatting.jl            # Shared formatting utilities (stars, quantiles, fixed decimals, Unicode padding)
@@ -99,6 +105,7 @@ Z:\RESEARCH\Julia\PPML\
 ├── test/
 │   ├── runtests.jl              # 39 core PPML unit & API tests (no Stata required)
 │   ├── test_reghdfe.jl          # 47 native reghdfe & API polish tests (no Stata required)
+│   ├── test_etwfe.jl            # 63 ETWFE-PPML unit, DGP, aggregation & integration tests (no Stata required)
 │   ├── test_esttab.jl           # 89 tests for lincom, wald_test, esttab, esttab_panels, all formats
 │   └── validate_vs_stata.jl     # Live 15-scenario 1-to-1 numerical validator against Stata 19
 ├── run.jl                       # Simple CLI entrypoint for .csv / .dta
@@ -178,6 +185,11 @@ julia --project=. -t auto run.jl mydata.dta
 | `reghdfe y x1 x2 [fw=fw], a(et it) vce(cl pair)` | `res = reghdfe(df, :y, [:x1, :x2]; absorb="et it", weights=:fw, weight_type=:fweight, cluster=:pair)` |
 | `reghdfe y x1 x2, a(i##c.t j) vce(cl i)` | `res = reghdfe(df, :y, [:x1, :x2]; absorb="i##c.t j", cluster=:i)` |
 | `reghdfe y x1 x2, noabsorb vce(cl pair)` | `res = reghdfe(df, :y, [:x1, :x2]; cluster=:pair)` |
+| `jwdid y, ivar(pair) tvar(yr) gvar(g) fevar(exp#yr imp#yr) method(ppmlhdfe) cluster(pair)` | `res = etwfe_ppml(df, :y; exporter=:exp, importer=:imp, tvar=:yr, gvar=:g)` |
+| `jwdid y, ..., never` | `res = etwfe_ppml(df, :y; ..., control=:never)` |
+| `estat simple, scale(index)` / `scale(response)` | `aggregate(res, :simple; scale=:log)` / `scale=:level` |
+| `estat event, scale(index) pretrend` | `aggregate(res, :event; scale=:log)` *(includes `pretrend_test`)* |
+| `estat group, scale(index)` / `estat calendar, scale(index)` | `aggregate(res, :group)` / `aggregate(res, :calendar)` |
 | `predict mu, mu` *(or `eta`, `xb`, `d`, `stdp`, `deviance`, `response`, `pearson`, `anscombe`, `scores`, `working`)* | `predict(res, :mu)` *(after `reghdfe`: `:xbd`, `:xb`, `:d`, `:residuals`, `:stdp`)* |
 | `lincom d_2224 + dchn_2224` | `lincom(res, "d_2224 + dchn_2224"; label="...")` |
 | `test x1 x2 x3` | `wald_test(res, [:x1, :x2, :x3])` |
@@ -291,6 +303,49 @@ reghdfe(y::AbstractVector{<:Real}, X::AbstractMatrix{<:Real},
   - `:pweight` automatically upgrades `:unadjusted` to `:robust` (matching `reghdfe5.mata`).
 - **Slope-only FEs (`absorb = "i.id#c.t"`):** When no absorbed term includes an intercept, `has_intercept = false` and no `_cons` row is reported (matching Stata `reghdfe`).
 - **Inference:** Uses Student-$t(\text{df}_r)$ for `print_results`, `lincom`, and `esttab`, and $F(\text{df}_m, \text{df}_r)$ for `Prob > F` and `wald_test`.
+
+---
+
+### 5.1c `etwfe_ppml` & `aggregate`
+
+Heterogeneity-robust staggered Difference-in-Differences inside structural three-way gravity (or generic panel) PPML, adapting **Wooldridge (2023)** and **Nagengast & Yotov (2025, *AEJ: Applied Economics* 17(1): 271–296)**, and matching Stata's `jwdid` v2.21 (`method(ppmlhdfe)`) / `jwdid_estat` v2.3:
+
+```julia
+# Structural gravity (auto-absorbs exp#year, imp#year, exp#imp; clusters by exp#imp)
+res = etwfe_ppml(df, :trade;
+    exporter     = :exp,
+    importer     = :imp,
+    tvar         = :year,
+    gvar         = :first_rta,      # OR treat = :rta (binary 0/1)
+    control      = :notyet,         # :notyet (default) | :never (estimates leads + pre-trend Wald test)
+    anticipation = 0,               # 0 = none (ref_event = -gap); 1 = 1 gap early (ref_event = -2*gap)
+    reversals    = :error,          # :error | :absorbing | :first_spell
+    controls     = Symbol[],        # linear controls (not interacted with D_{g,s})
+    het_controls = Symbol[],        # Wooldridge (2023) cell-demeaned interactions D_{g,s}*(x - x̄_{g,s})
+    tolerance    = 1e-8,            # plus any ppmlhdfe kwargs (keepsingletons, weights, offset, etc.)
+) -> ETWFEResult
+
+# Generic panel mode (matches Stata jwdid default FEs ivar + tvar, clustered by ivar)
+res_p = etwfe_ppml(df, :y; ivar = :id, tvar = :year, gvar = :cohort, control = :never)
+
+# Aggregations with analytical delta-method SEs (full clustered vcov)
+agg_simple = aggregate(res, :simple;   scale = :log,        weights = :obs)
+agg_event  = aggregate(res, :event;    scale = :log,        weights = :obs, window = (-4, 6))
+agg_group  = aggregate(res, :group;    scale = :pct_of_avg, weights = :obs)
+agg_cal    = aggregate(res, :calendar; scale = :avg_pct,    weights = :baseline_trade)
+agg_cells  = aggregate(res, :cell;     scale = :level,      weights = :obs)
+
+print_results(res)             # Summary + :simple ATT + pre-trend test
+print_results(agg_event)       # Stata estat-style table
+edf = to_dataframe(agg_event)  # Tidy DataFrame for plotting / CSV export
+cdf = to_dataframe(res)        # Cell-level ATT(g,t) table
+```
+
+- **Scales:** `:log` (default, linear index $\sum w_{gs}\delta_{gs}$, matches `jwdid` `scale(index)`), `:pct_of_avg` ($\exp(\sum w_{gs}\delta_{gs}) - 1$), `:avg_pct` ($\sum w_{gs}(\exp(\delta_{gs}) - 1)$, avoids Jensen's inequality under heterogeneity), and `:level` (additive ASF $\mathbb{E}[\mu(1) - \mu(0)]$, matches `jwdid` `scale(response)`). Pass `pct100 = true` to report percentage points (`45.2` vs `0.452`).
+- **Weights:** `:obs` (default), `:equal`, `:cohort_equal`, `:baseline_trade` ($\sum \hat{\mu}_i^{(0)}$), or a custom `Dict((g,s) => w)` / `Vector`.
+- **Singletons parity with `jwdid`:** `etwfe_ppml` defaults to `keepsingletons = false` (standard gravity practice); pass `keepsingletons = true` for exact sample match with Stata's `jwdid`.
+- **Note on `anticipation` convention:** `anticipation = 0` means no anticipation (omitted reference period is `e = -gap`), matching Stata `jwdid`'s default `anticipation(1)`.
+- **Interoperability:** `lincom(res, ...)` and `wald_test(res, ...)` work directly on `ETWFEResult` (`res.ppml`), and `ETWFEResult` / `ETWFEAgg` can be passed straight into `EstStore` and `esttab(...)`.
 
 ---
 
@@ -733,16 +788,21 @@ julia --project=. -t auto test/runtests.jl
 # 2. Native reghdfe & API polish tests (47 tests; no Stata needed)
 julia --project=. -t auto test/test_reghdfe.jl
 
-# 3. lincom, wald_test & esttab format tests (89 tests; no Stata needed)
+# 3. ETWFE-PPML tests (63 tests; no Stata needed)
+julia --project=. -t auto test/test_etwfe.jl
+
+# 4. lincom, wald_test & esttab format tests (89 tests; no Stata needed)
 julia --project=. -t auto test/test_esttab.jl
 
-# 4. Live 1-to-1 numerical validator against Stata 19 (15 ppmlhdfe/ppml_fe_bias scenarios)
+# 5. Live 1-to-1 numerical validator against Stata 19 (15 ppmlhdfe/ppml_fe_bias scenarios)
 julia --project=. -t auto test/validate_vs_stata.jl
 ```
 
 All suites pass with exit code `0`:
 - `test/runtests.jl`: **39 / 39 passed**
 - `test/test_reghdfe.jl`: **47 / 47 passed**
+- `test/test_etwfe.jl`: **63 / 63 passed**
 - `test/test_esttab.jl`: **89 / 89 passed**
 - `test/validate_vs_stata.jl`: **All 15 Stata 19 `ppmlhdfe`/`ppml_fe_bias` scenarios passed**
-- Live 14-scenario Stata 19 `reghdfe` v6.13.1 parity check (unadjusted, robust, 1-way non-nested/nested cluster, 2-way cluster with CGM `report_constant` PSD fix, `aweight`, `pweight`, `fweight`, absorbed slopes, slope-only without `_cons`, `noabsorb`, collinearity/singletons, `lincom`, and `test` $F$): **14 / 14 + post passed (`max_relerr` 1.8×10⁻¹² to 1.2×10⁻¹¹)**
+- Live 14-scenario Stata 19 `reghdfe` v6.13.1 parity check: **14 / 14 + post passed (`max_relerr` 1.8×10⁻¹² to 1.2×10⁻¹¹)**
+- Live Stata 19 `jwdid` v2.21 (`method(ppmlhdfe)`) parity check (`:notyet` & `:never`, `simple`, `event`, `group`, `calendar`, `scale(index)` & `scale(response)`, and `pretrend`): **24 / 24 checks passed (`est_err` 9.1×10⁻¹⁵–2.95×10⁻⁹, `se_err` 5.4×10⁻¹²–3.35×10⁻⁹)**

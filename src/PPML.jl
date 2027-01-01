@@ -8,8 +8,10 @@ using DataFrames
 using StatsModels
 
 export AbsorbTerm, DoFRow, PPMLResult, RegHDFEResult, BiasResult
+export ETWFECell, ETWFEResult, ETWFEAggRow, ETWFEAgg
 export LincomResult, WaldResult, EstStore, RegTable
-export ppmlhdfe, reghdfe, ppml_fe_bias, predict, print_results, print_bias_results, fe, ppml
+export ppmlhdfe, reghdfe, ppml_fe_bias, etwfe_ppml, aggregate, to_dataframe
+export predict, print_results, print_bias_results, fe, ppml
 export lincom, wald_test, eststo!, estclear!, esttab, esttab_panels
 
 include("types.jl")
@@ -23,11 +25,12 @@ include("reghdfe.jl")
 include("postestimation.jl")
 include("fe_bias.jl")
 include("formatting.jl")
-include("report.jl")
 include("lincom.jl")
+include("dataframe_api.jl")
+include("etwfe.jl")
+include("report.jl")
 include("esttab.jl")
 include("esttab_backends.jl")
-include("dataframe_api.jl")
 
 # Backward-compatible wrapper matching the original ppml(y, X, fe_columns; cluster=nothing, ...)
 function ppml(y, X, fe_columns; cluster = nothing, tol = 1e-8, maxit = 200, verbose = false)

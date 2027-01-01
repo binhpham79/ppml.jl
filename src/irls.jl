@@ -1,10 +1,22 @@
 # Core PPMLHDFE estimator (exact port of ppmlhdfe.mata)
 
-# Fast (less accurate) least squares solver used when far from convergence
+# Fast (less accurate) least squares solver used when far from convergence.
+# For large K (>= 32, e.g. saturated ETWFE-PPML grids), uses BLAS DGEMM for speed;
+# final IRLS iterations and compute_vce always use full pivoted QR and Neumaier quadcross.
 function fastsolve_ls(Zt::Vector{Float64}, Xt::Matrix{Float64}, w::Vector{Float64})::Vector{Float64}
     k = size(Xt, 2)
     k == 0 && return Float64[]
-    xx = quadcross(Xt, w, Xt)
+    if k >= 32
+        sqw = sqrt.(w)
+        Xw = Xt .* sqw
+        zw = Zt .* sqw
+        xx = Matrix{Float64}(undef, k, k)
+        mul!(xx, Xw', Xw)
+        xy = Vector{Float64}(undef, k)
+        mul!(xy, Xw', zw)
+        return qrsolve_pivoted(xx, xy)
+    end
+    xx = quadcross_sym(Xt, w)
     xy = quadcross_vec(Xt, w, Zt)
     return qrsolve_pivoted(xx, xy)
 end

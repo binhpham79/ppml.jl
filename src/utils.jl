@@ -77,6 +77,33 @@ function quadcross(X::AbstractMatrix{Float64}, Y::AbstractMatrix{Float64})::Matr
     return quadcross(X, nothing, Y)
 end
 
+# Symmetric upper-triangle compensated Gram matrix X' * diag(w) * X (2x faster than full quadcross)
+function quadcross_sym(X::AbstractMatrix{Float64},
+                       w::Union{Nothing, AbstractVector{Float64}} = nothing)::Matrix{Float64}
+    k = size(X, 2)
+    M = Matrix{Float64}(undef, k, k)
+    if w === nothing
+        @inbounds for j in 1:k
+            xj = view(X, :, j)
+            for i in 1:j
+                v = quaddot(view(X, :, i), xj)
+                M[i, j] = v
+                M[j, i] = v
+            end
+        end
+    else
+        @inbounds for j in 1:k
+            xj = view(X, :, j)
+            for i in 1:j
+                v = quaddot_weighted(view(X, :, i), xj, w)
+                M[i, j] = v
+                M[j, i] = v
+            end
+        end
+    end
+    return M
+end
+
 function quadcross_vec(X::AbstractMatrix{Float64}, w::Union{Nothing, AbstractVector{Float64}},
                        y::AbstractVector{Float64})::Vector{Float64}
     k = size(X, 2)
