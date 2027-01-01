@@ -780,7 +780,7 @@ When handing this repository to another AI platform (Claude, GPT, etc.) to trans
 ## 10. Verification & Running the Test Suites
 
 ```powershell
-cd Z:\RESEARCH\Julia\PPML
+cd .\Your-Dir\Julia\PPML
 
 # 1. Core PPML unit & API tests (39 tests; no Stata needed)
 julia --project=. -t auto test/runtests.jl
