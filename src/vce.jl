@@ -56,7 +56,7 @@ function cluster_meat(scores::Matrix{Float64}, codes::Vector{Int32}, G::Int)::Ma
     @inbounds for j in 1:m, i in 1:N
         S[codes[i], j] += scores[i, j]
     end
-    return quadcross(S, S)
+    return quadcross_sym(S)
 end
 
 """
@@ -84,7 +84,7 @@ function compute_vce(Xt::Matrix{Float64},
 
     # Bread for slopes via invsym_sweep (matches reghdfe_rmcoll)
     if k > 0
-        xx = quadcross(Xt, irls_w, Xt)
+        xx = quadcross_sym(Xt, irls_w)
         inv_xx, kept = reghdfe_rmcoll(xx)
         rnk = length(kept)
     else
@@ -137,10 +137,10 @@ function compute_vce(Xt::Matrix{Float64},
         dof_adj = N_eff > 1.0 ? (N_eff / (N_eff - 1.0)) : 1.0
         if weight_type == :fweight && true_w !== nothing
             rw = true_w .* (y_minus_mu .^ 2)
-            meat = quadcross(just_X, rw, just_X)
+            meat = quadcross_sym(just_X, rw)
         else
             scores = just_X .* score_mult
-            meat = quadcross(scores, scores)
+            meat = quadcross_sym(scores)
         end
         V = dof_adj .* (D * meat * D)
     else

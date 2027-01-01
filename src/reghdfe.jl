@@ -226,7 +226,7 @@ function reghdfe(y_in::AbstractVector{<:Real},
 
     # Bread matrix & collinearity check via invsym_sweep (matches reghdfe_rmcoll)
     if k_act > 0
-        xx = quadcross(X_t, w_vec, X_t)
+        xx = quadcross_sym(X_t, w_vec)
         inv_xx, kept_local = reghdfe_rmcoll(xx)
         rnk = length(kept_local)
     else
@@ -313,7 +313,7 @@ function reghdfe(y_in::AbstractVector{<:Real},
             (resid .* w_vec) .^ 2
         end
         dof_adj = df_r > 0.0 ? (N / df_r) : NaN
-        M = quadcross(just_X, w_r, just_X)
+        M = quadcross_sym(just_X, w_r)
         V_ext = dof_adj .* (D * M * D)
     else # :cluster
         Q = length(cl_codes)

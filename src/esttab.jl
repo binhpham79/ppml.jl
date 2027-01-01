@@ -4,15 +4,15 @@
 """
     EstStore
 
-Ordered container for storing named estimation results (`PPMLResult`, `BiasResult`, or `RegHDFEResult`),
-mirroring Stata's `eststo` / `estclear` workflow.
+Ordered container for storing named estimation results (`PPMLResult`, `BiasResult`,
+`RegHDFEResult`, `ETWFEResult`, or `ETWFEAgg`), mirroring Stata's `eststo` / `estclear` workflow.
 """
 mutable struct EstStore
     names::Vector{String}
-    models::Vector{Union{PPMLResult, BiasResult, RegHDFEResult}}
+    models::Vector{Union{PPMLResult, BiasResult, RegHDFEResult, ETWFEResult, ETWFEAgg}}
 end
 
-EstStore() = EstStore(String[], Union{PPMLResult, BiasResult, RegHDFEResult}[])
+EstStore() = EstStore(String[], Union{PPMLResult, BiasResult, RegHDFEResult, ETWFEResult, ETWFEAgg}[])
 
 Base.length(s::EstStore) = length(s.models)
 Base.isempty(s::EstStore) = isempty(s.models)
@@ -27,10 +27,10 @@ Base.getindex(s::EstStore, i::Integer) = s.models[i]
 """
     eststo!(store::EstStore, res; name=nothing)
 
-Stores a `PPMLResult`, `BiasResult`, or `RegHDFEResult` into `store`. If `name` already exists,
-it replaces the stored model in place.
+Stores a `PPMLResult`, `BiasResult`, `RegHDFEResult`, `ETWFEResult`, or `ETWFEAgg` into `store`.
+If `name` already exists, it replaces the stored model in place.
 """
-function eststo!(store::EstStore, res::Union{PPMLResult, BiasResult, RegHDFEResult};
+function eststo!(store::EstStore, res::Union{PPMLResult, BiasResult, RegHDFEResult, ETWFEResult, ETWFEAgg};
                  name::Union{Nothing, AbstractString} = nothing)
     nm = name === nothing ? "($(length(store.models) + 1))" : String(name)
     idx = findfirst(==(nm), store.names)
@@ -255,6 +255,32 @@ function _normalize_model(m::BiasResult, idx::Int)::_ModelCol
     )
     return _ModelCol(m.depvar, copy(m.xvars), b, se, falses(length(m.xvars)),
                      abs_clean, st, true, Inf, m.twoway ? "WZ 2-way" : "WZ Bias-Corr")
+end
+
+function _normalize_model(m::ETWFEAgg, idx::Int)::_ModelCol
+    varnames = [r.label for r in m.rows]
+    b = [r.estimate for r in m.rows]
+    se = [r.se for r in m.rows]
+    omitted = BitVector(r.is_ref for r in m.rows)
+    st = Dict{Symbol, Any}(
+        :N       => m.nobs,
+        :N_clust => m.n_clust === nothing ? NaN : Float64(m.n_clust),
+        :n_clust => m.n_clust === nothing ? NaN : Float64(m.n_clust),
+        :r2_p    => NaN,
+        :pr2     => NaN,
+        :vcetype => "ETWFE ($(m.kind))",
+        :cluster => isempty(m.clustervars) ? "Robust" : join(m.clustervars, " "),
+    )
+    if m.pretrend_test !== nothing
+        st[:chi2] = m.pretrend_test.chi2
+        st[:p_chi2] = m.pretrend_test.p
+    end
+    title = m.kind == :simple ? "ETWFE ATT" : "ETWFE ($(m.kind))"
+    return _ModelCol(m.depvar, varnames, b, se, omitted, copy(m.absvars), st, false, Inf, title)
+end
+
+function _normalize_model(m::ETWFEResult, idx::Int)::_ModelCol
+    return _normalize_model(aggregate(m, :simple), idx)
 end
 
 # Stata esttab default star levels (Ben Jann esttab.ado v2.0.6)

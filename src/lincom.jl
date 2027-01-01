@@ -76,6 +76,12 @@ function _extract_bV(res::RegHDFEResult)
     return res.varnames, res.coef, res.vcov, res.df_resid
 end
 
+function _extract_bV(res)
+    # Supports ETWFEResult (defined after lincom.jl in module load order)
+    hasproperty(res, :ppml) && return _extract_bV(res.ppml)
+    error("unsupported model type for _extract_bV: $(typeof(res))")
+end
+
 # Parse a linear combination string like "d_2224 + dchn_2224", "x1 - 2*x2 + 0.5*x3", or "2 * d_1821 - d_2224"
 function _parse_lincom_expr(expr::AbstractString)::Vector{Tuple{String, Float64}}
     s = replace(strip(expr), r"\s+" => "")
@@ -148,7 +154,7 @@ lincom(res, "x1 - 2*x2"; eform = true)
 lincom(res, [(:d_2224, 1.0), (:dchn_2224, 1.0)])
 ```
 """
-function lincom(res::Union{PPMLResult, BiasResult, RegHDFEResult},
+function lincom(res,
                 terms_in::AbstractVector{<:Pair};
                 rhs::Float64 = 0.0,
                 level::Float64 = 95.0,
@@ -158,7 +164,7 @@ function lincom(res::Union{PPMLResult, BiasResult, RegHDFEResult},
     return lincom(res, pairs; rhs = rhs, level = level, eform = eform, label = label)
 end
 
-function lincom(res::Union{PPMLResult, BiasResult, RegHDFEResult},
+function lincom(res,
                 terms::AbstractVector{<:Tuple};
                 rhs::Float64 = 0.0,
                 level::Float64 = 95.0,
@@ -197,7 +203,7 @@ function lincom(res::Union{PPMLResult, BiasResult, RegHDFEResult},
     return LincomResult(lbl, est, se, stat, p, ci_lo, ci_hi, level, eform, rhs, use_t ? df_r : Inf)
 end
 
-function lincom(res::Union{PPMLResult, BiasResult, RegHDFEResult},
+function lincom(res,
                 expr::AbstractString;
                 rhs::Float64 = 0.0,
                 level::Float64 = 95.0,
@@ -217,7 +223,7 @@ When `vars` is a vector of variable names (`Symbol`/`String`), tests that all li
 coefficients are jointly zero (equivalent to Stata's `test x1 x2 ...`).
 Uses `chi2(df)` for `PPMLResult`/`BiasResult` and `F(df, df_r)` for `RegHDFEResult`.
 """
-function wald_test(res::Union{PPMLResult, BiasResult, RegHDFEResult},
+function wald_test(res,
                    R::AbstractMatrix{<:Real},
                    q::AbstractVector{<:Real} = zeros(Float64, size(R, 1));
                    label::AbstractString = "R*b = q")::WaldResult
@@ -244,7 +250,7 @@ function wald_test(res::Union{PPMLResult, BiasResult, RegHDFEResult},
     end
 end
 
-function wald_test(res::Union{PPMLResult, BiasResult, RegHDFEResult},
+function wald_test(res,
                    vars::AbstractVector;
                    q::Union{Nothing, AbstractVector{<:Real}} = nothing,
                    label::Union{Nothing, AbstractString} = nothing)::WaldResult
