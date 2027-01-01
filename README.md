@@ -139,7 +139,7 @@ julia --project=. -t auto test/validate_vs_stata.jl
 
 ## Author
 
-**Dr. Pham Thai Binh**  
+**Pham Thai Binh, Ph.D**  
 University of Economics Ho Chi Minh City (UEH)
 
 ---
